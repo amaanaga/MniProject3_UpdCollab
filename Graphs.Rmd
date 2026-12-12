@@ -211,7 +211,8 @@ p12 <- ggplot(origin2, aes(country, value, fill = name)) +
        x = NULL, y = "% of admissions", fill = NULL,
        caption = "Source: Cineuropa Country Focus; 'Other imports' = 100 minus local minus US (calculated)")
 
-
+ggsave("chart7.png", p11, width = 10, height = 5.6, dpi = 200)
+ggsave("chart8.png", p12, width = 10, height = 5.6, dpi = 200)
 p11
 p12
 ```
