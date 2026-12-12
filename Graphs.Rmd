@@ -62,6 +62,48 @@ oscars <- tribble(
 )
 oscars
 ```
+```{r}
+
+get <- function(df, col, yr) df[[col]][df$year == yr]
+
+summary_nums <- tibble(
+  measure = c(
+    "Attendance drop 2019 to 2020 (%)",
+    "Attendance 2024 vs 2019 (%)",
+    "Box office 2024 vs 2019 (%)",
+    "Ticket price 2019 (CZK)",
+    "Ticket price 2024 (CZK)",
+    "Visits per seat 2019",
+    "Visits per seat 2024",
+    "Czech share of titles shown 2024 (%)",
+    "Visits per person, Czechia 2022",
+    "Visits per person, Slovakia 2022",
+    "Local film share, Czechia 2022 (%)",
+    "Local film share, Slovakia 2022 (%)",
+    "Czechia / Slovakia local share (times)",
+    "Oscar wins, total"
+  ),
+  value = c(
+    (get(cinema,"attendance_thousands",2020) / get(cinema,"attendance_thousands",2019) - 1) * 100,
+    (get(cinema,"attendance_thousands",2024) / get(cinema,"attendance_thousands",2019) - 1) * 100,
+    (get(cinema,"box_office_czk_million",2024) / get(cinema,"box_office_czk_million",2019) - 1) * 100,
+    get(cinema,"box_office_czk_million",2019) * 1000 / get(cinema,"attendance_thousands",2019),
+    get(cinema,"box_office_czk_million",2024) * 1000 / get(cinema,"attendance_thousands",2024),
+    get(cinema,"attendance_thousands",2019) / get(cinema,"seats_thousands",2019),
+    get(cinema,"attendance_thousands",2024) / get(cinema,"seats_thousands",2024),
+    get(films,"czech",2024) / get(films,"films_total",2024) * 100,
+    neighbors$admissions_millions[1] / neighbors$population_millions[1],
+    neighbors$admissions_millions[2] / neighbors$population_millions[2],
+    neighbors$local_share_pct[1],
+    neighbors$local_share_pct[2],
+    neighbors$local_share_pct[1] / neighbors$local_share_pct[2],
+    sum(oscars$wins)
+  )
+) |>
+  mutate(value = round(value, 1))
+
+print(summary_nums, n = Inf)
+```
 
 ```{r}
 theme_set(theme_minimal(base_size = 16))
@@ -78,4 +120,99 @@ p1
 
 ```
 
+```{r}
+# Attendance vs box office
+idx <- cinema |>
+  transmute(year,
+            Attendance   = attendance_thousands / attendance_thousands[year == 2019] * 100,
+            `Box office` = box_office_czk_million / box_office_czk_million[year == 2019] * 100) |>
+  pivot_longer(-year)
+p2 <- ggplot(idx, aes(year, value, colour = name)) +
+  geom_line(linewidth = 1.3) + geom_hline(yintercept = 100, linetype = "dashed") +
+  labs(title = "Money recovered faster than people (2019 = 100)",
+       x = NULL, y = "Index", colour = NULL,
+       caption = paste(src_csu, "- box office in current prices, not inflation-adjusted"))
+
+# Czech vs foreign titles
+p3 <- films |>
+  select(year, Czech = czech, Foreign = foreign) |>
+  pivot_longer(-year, names_to = "origin") |>
+  ggplot(aes(year, value, fill = origin)) + geom_col() +
+  labs(title = "About a third of titles shown are Czech",
+       x = NULL, y = "Feature films shown (titles, not tickets)", fill = NULL, caption = src_csu)
+
+# Share of admissions 2019
+p4 <- share2019 |>
+  ggplot(aes(reorder(origin, share_pct), share_pct)) +
+  geom_col() + geom_text(aes(label = paste0(share_pct, "%")), hjust = -0.1, size = 6) +
+  coord_flip() + scale_y_continuous(limits = c(0, 70)) +
+  labs(title = "Share of Czech cinema admissions by film origin, 2019",
+       x = NULL, y = "% of admissions", caption = "Source: Czech Film Center, Facts & Figures 2019")
+
+# Czechia vs Slovakia
+p5 <- ggplot(neighbors, aes(country, local_share_pct)) +
+  geom_col() + geom_text(aes(label = paste0(local_share_pct, "%")), vjust = -0.4, size = 6) +
+  scale_y_continuous(limits = c(0, 45)) +
+  labs(title = "Home films' share of admissions, 2022",
+       x = NULL, y = "% of admissions",
+       caption = "Source: Cineuropa Country Focus (secondary source)")
+
+# Oscars
+p6 <- oscars |>
+  pivot_longer(c(nominations, wins)) |>
+  ggplot(aes(era, value, fill = name)) +
+  geom_col(position = "dodge") +
+  labs(title = "Oscar nominations and wins, Best Foreign/International Feature",
+       x = NULL, y = "Count", fill = NULL,
+       caption = "Source: Wikipedia lists of Czech/Czechoslovak submissions (verify on oscars.org)")
+
+
+# Summary numbers
+cinema |> mutate(price_czk = box_office_czk_million*1000/attendance_thousands,
+                 visits_per_seat = attendance_thousands/seats_thousands) |>
+  select(year, price_czk, visits_per_seat)
+films |> mutate(czech_share_pct = round(czech/films_total*100, 1)) |> select(year, czech_share_pct)
+neighbors
+p2
+p3
+p4
+p5
+p6
+
+
+```
+
+```{r}
+
+
+waffle <- tibble(origin = rep(c("Czech", "US", "EU", "Other"), times = c(26, 60, 12, 2))) |>
+  mutate(origin = factor(origin, levels = c("Czech", "US", "EU", "Other")),
+         i = row_number() - 1, x = i %% 10, y = 9 - i %/% 10)
+
+p11 <- ggplot(waffle, aes(x, y, fill = origin)) +
+  geom_tile(colour = "white", linewidth = 1.5) +
+  coord_equal() + theme_void(base_size = 16) +
+  labs(title = "If Czechs bought 100 cinema tickets in 2019...",
+       subtitle = "1 square is about 1% of admissions (rounded to total 100)",
+       fill = NULL, caption = "Source: Czech Film Center, Facts & Figures 2019")
+
+origin2 <- neighbors |>
+  transmute(country, Local = local_share_pct, US = us_share_pct,
+            `Other imports` = 100 - local_share_pct - us_share_pct) |>
+  pivot_longer(-country) |>
+  mutate(name = factor(name, levels = c("Other imports", "US", "Local")))
+
+p12 <- ggplot(origin2, aes(country, value, fill = name)) +
+  geom_col() +
+  geom_text(aes(label = paste0(round(value, 1), "%")),
+            position = position_stack(vjust = 0.5), size = 5, colour = "white") +
+  coord_flip() +
+  labs(title = "Who wins the screen, 2022",
+       x = NULL, y = "% of admissions", fill = NULL,
+       caption = "Source: Cineuropa Country Focus; 'Other imports' = 100 minus local minus US (calculated)")
+
+
+p11
+p12
+```
 
